@@ -6,7 +6,7 @@ export const PHONES = [
   { display: "0816 469 0627", tel: "+2348164690627" },
 ];
 
-export const EMAIL = "info@midesglobalrealtors.com";
+export const EMAIL = "midesglobalrealtors@gmail.com";
 export const ADDRESS = "Thomas Estate, Ajah, Lagos";
 
 export const HOURS = [
