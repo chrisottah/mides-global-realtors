@@ -1,104 +1,76 @@
-import { chatbotKnowledge, fallbackResponse, greetingMessage, ChatbotKnowledge } from "@/lib/chatbotData";
+import { chatTopics, AREAS } from "@/lib/chatbotData";
 
-export interface ChatMessage {
-  id: string;
-  text: string;
-  isUser: boolean;
-  timestamp: Date;
-  needsWhatsApp?: boolean;
+export interface ChatLink {
+  label: string;
+  href: string;
 }
 
-export function getChatbotResponse(userInput: string): { response: string; needsWhatsApp: boolean } {
-  const normalizedInput = userInput.toLowerCase().trim();
-  
-  console.log("User input:", normalizedInput); // Debug log
-  
-  // Check for empty input
-  if (!normalizedInput) {
-    return { response: "Please ask me something about our properties, services, or locations! 🏠", needsWhatsApp: false };
-  }
-  
-  // Check for greetings
-  const greetings = ["hi", "hello", "hey", "good morning", "good afternoon", "good evening", "howdy"];
-  if (greetings.some(greeting => normalizedInput.includes(greeting))) {
-    return { response: greetingMessage, needsWhatsApp: false };
-  }
-  
-  // Check for thank you messages
-  const thanks = ["thank", "thanks", "appreciate", "good job"];
-  if (thanks.some(thank => normalizedInput.includes(thank))) {
-    return { response: "You're welcome! Is there anything else I can help you with? 😊", needsWhatsApp: false };
-  }
-  
-  // Direct keyword matching (simpler and more reliable than Fuse.js)
-  let bestMatch = null;
-  let highestScore = 0;
-  
-  for (const item of chatbotKnowledge) {
-    let score = 0;
-    for (const keyword of item.keywords) {
-      if (normalizedInput.includes(keyword.toLowerCase())) {
-        // Longer keywords get higher scores
-        score += keyword.length;
-      }
-    }
-    if (score > highestScore && score > 0) {
-      highestScore = score;
-      bestMatch = item;
-    }
-  }
-  
-  // If we found a match with decent score
-  if (bestMatch && highestScore > 2) {
-    return { 
-      response: bestMatch.response, 
-      needsWhatsApp: bestMatch.redirectWhatsApp || false 
-    };
-  }
-  
-  // Check for property-related questions
-  const propertyKeywords = ["property", "house", "home", "land", "apartment", "flat", "duplex", "villa"];
-  const locationKeywords = ["lekki", "ajah", "ikoyi", "vi", "ibeju", "epe", "lagos"];
-  const priceKeywords = ["price", "cost", "how much", "budget", "naira"];
-  
-  const hasPropertyKeyword = propertyKeywords.some(k => normalizedInput.includes(k));
-  const hasLocationKeyword = locationKeywords.some(k => normalizedInput.includes(k));
-  const hasPriceKeyword = priceKeywords.some(k => normalizedInput.includes(k));
-  
-  if (hasPropertyKeyword || hasLocationKeyword || hasPriceKeyword) {
-    if (hasLocationKeyword) {
-      return {
-        response: `Yes! We have properties available in ${locationKeywords.find(l => normalizedInput.includes(l)) || "Lagos"}. For specific listings, pricing, and to schedule viewings, please click the WhatsApp button below to chat with Anu directly! She'll send you current available properties in that area. 🏠`,
-        needsWhatsApp: true
-      };
-    }
-    if (hasPriceKeyword) {
-      return {
-        response: "Our properties range from ₦50M for lands to ₦500M+ for luxury homes. For accurate pricing on specific properties, please click the WhatsApp button below and Anu will send you detailed information! 💰",
-        needsWhatsApp: true
-      };
-    }
-    return {
-      response: "I'd love to help you find properties! For the most current listings and personalized recommendations, please click the WhatsApp button below to chat with Anu directly. She'll send you properties matching your criteria! 🏠",
-      needsWhatsApp: true
-    };
-  }
-  
-  // Fallback response
+export interface BotReply {
+  text: string;
+  links?: ChatLink[];
+  /** When set, a WhatsApp button is shown. */
+  whatsapp?: boolean;
+}
+
+function normalise(input: string): string {
+  return input.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+/** Whole-word match (also allows a plural "s"), so "vi" does not match "services". */
+function has(text: string, phrase: string): boolean {
+  return new RegExp(`\\b${phrase}s?\\b`).test(text);
+}
+
+const hasAny = (text: string, phrases: string[]) => phrases.some((p) => has(text, p));
+
+/** Builds a link to the properties page using its URL filters. */
+function listingReply(text: string): BotReply | null {
+  // Longest names are listed first in AREAS, so "ibeju lekki" wins over "lekki"
+  const area = AREAS.find((a) => a.terms.some((t) => has(text, t)));
+  const land = hasAny(text, ["land", "plot", "acre"]);
+  const building = hasAny(text, ["house", "home", "duplex", "bungalow", "apartment", "flat", "building", "villa", "mansion"]);
+  const commercial = hasAny(text, ["commercial", "office space", "shop", "warehouse"]);
+  const general = hasAny(text, ["buy", "buying", "purchase", "property", "properties", "listing", "available", "price", "cost", "how much", "budget", "invest"]);
+
+  if (!area && !land && !building && !commercial && !general) return null;
+
+  const params = new URLSearchParams();
+  if (land) params.set("type", "land");
+  else if (building) params.set("type", "building");
+  if (commercial) params.set("category", "commercial");
+  if (area) params.set("q", area.name);
+
+  const noun = land ? "land" : commercial ? "commercial properties" : building ? "homes and buildings" : "properties";
+  const place = area ? ` in ${area.name}` : "";
+  const query = params.toString();
+
   return {
-    response: fallbackResponse,
-    needsWhatsApp: true
+    text: `You can see our ${noun}${place} below. If nothing fits, Anu can help you directly.`,
+    links: [{ label: `View ${noun}${place}`, href: query ? `/properties?${query}` : "/properties" }],
+    whatsapp: true,
   };
 }
 
-export function getInitialMessages(): ChatMessage[] {
-  return [
-    {
-      id: "1",
-      text: greetingMessage,
-      isUser: false,
-      timestamp: new Date(),
-      needsWhatsApp: false,
-    },
-  ];
+export function getChatbotReply(input: string): BotReply {
+  const text = normalise(input);
+
+  if (/^(hi|hello|hey|howdy|good (morning|afternoon|evening))( there| anu)?$/.test(text)) {
+    return { text: "Hello! What are you looking for?" };
+  }
+  if (hasAny(text, ["thank you", "thank", "thanks"])) {
+    return { text: "You're welcome. Can I help with anything else?" };
+  }
+
+  // Specific questions first, then property searches, then general topics
+  const match = (priority: boolean) =>
+    chatTopics.find((t) => Boolean(t.priority) === priority && hasAny(text, t.keywords));
+
+  return (
+    match(true)?.reply ??
+    listingReply(text) ??
+    match(false)?.reply ?? {
+      text: "I'm not sure about that one. Anu can answer it on WhatsApp.",
+      whatsapp: true,
+    }
+  );
 }

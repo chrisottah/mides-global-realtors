@@ -49,3 +49,5 @@ Thumbs.db
 *.tmp
 *.temp
 .cache/
+# Sanity local build cache
+.sanity/
