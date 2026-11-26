@@ -1,94 +1,150 @@
-import { getAllProperties } from '@/lib/sanity';
-import PropertyCard from '@/components/ui/PropertyCard';
-import Navbar from '@/components/layout/Navbar';
-import Footer from '@/components/layout/Footer';
-import Chatbot from '@/components/chatbot/Chatbot';
-import Popup from '@/components/ui/Popup';
-import Link from 'next/link';
-import { Building2, Landmark, Home } from 'lucide-react';
+import type { Metadata } from "next";
+import Link from "next/link";
+import { MessageCircle } from "lucide-react";
+import Navbar from "@/components/layout/Navbar";
+import Footer from "@/components/layout/Footer";
+import PageHeader from "@/components/ui/PageHeader";
+import PropertyCard from "@/components/ui/PropertyCard";
+import FilterBar from "@/components/properties/FilterBar";
+import Popup from "@/components/ui/Popup";
+import Chatbot from "@/components/chatbot/Chatbot";
+import { getAllProperties } from "@/lib/sanity";
+import type { Property } from "@/lib/sanity";
+import { filterProperties, hasActiveFilters, parseFilters } from "@/lib/filterProperties";
+import { whatsappLink } from "@/lib/contact";
 
-export const revalidate = 60; // Revalidate every 60 seconds
+export const metadata: Metadata = {
+  title: "Properties for Sale in Lagos",
+  description:
+    "Browse homes, land and investment properties in Lekki, VI, Ikoyi, Ajah and across Nigeria from Mides Global Realtors.",
+};
 
-export default async function PropertiesPage() {
-  const properties = await getAllProperties();
-  
-  const availableProperties = properties.filter(p => p.status === 'available');
-  const soldProperties = properties.filter(p => p.status === 'sold');
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-  // Count property types
-  const buildingCount = properties.filter(p => p.type === 'building' && p.status === 'available').length;
-  const landCount = properties.filter(p => p.type === 'land' && p.status === 'available').length;
+function Grid({ properties }: { properties: Property[] }) {
+  return (
+    <div className="grid gap-x-8 gap-y-14 sm:grid-cols-2 lg:grid-cols-3">
+      {properties.map((property) => (
+        <PropertyCard key={property._id} property={property} />
+      ))}
+    </div>
+  );
+}
+
+export default async function PropertiesPage({ searchParams }: { searchParams: SearchParams }) {
+  const filters = parseFilters(await searchParams);
+
+  let all: Property[] = [];
+  let loadFailed = false;
+  try {
+    all = await getAllProperties();
+  } catch (error) {
+    console.error("Could not load properties:", error);
+    loadFailed = true;
+  }
+
+  const filtered = filterProperties(all, filters);
+
+  // With no status chosen, sold listings drop to their own section at the bottom
+  const groupSold = filters.status === "";
+  const current = groupSold ? filtered.filter((p) => p.status !== "sold") : filtered;
+  const sold = groupSold ? filtered.filter((p) => p.status === "sold") : [];
+
+  const active = hasActiveFilters(filters);
+  const resultText = `${filtered.length} ${filtered.length === 1 ? "property" : "properties"}`;
 
   return (
     <>
-      <Navbar />
-      <main className="pt-28 pb-20">
-        {/* Hero Section */}
-        <section className="bg-gradient-to-r from-gray-900 to-gray-800 text-white py-12">
-          <div className="container mx-auto px-4 md:px-8">
-            <h1 className="text-3xl md:text-4xl font-bold mb-3 text-center">
-              All <span className="text-accent">Properties</span>
-            </h1>
-            <p className="text-gray-300 text-center max-w-2xl mx-auto text-sm">
-              Browse through our complete collection of available properties in Lagos and across Nigeria
-            </p>
+      <Navbar variant="transparent" />
+
+      <main>
+        <PageHeader
+          eyebrow="Our portfolio"
+          title="Properties"
+          description="Browse our complete collection of homes, land and investment properties in Lagos and across Nigeria."
+        />
+
+        <section className="bg-paper pb-24">
+          <div className="wrap">
+            <div className="relative z-10 -mt-10">
+              <FilterBar values={filters} />
+            </div>
+
+            {loadFailed ? (
+              <div className="mt-14 border border-line bg-white px-6 py-16 text-center">
+                <p className="font-serif text-2xl font-semibold">We couldn&rsquo;t load listings right now</p>
+                <p className="mt-2 text-muted">Please refresh the page, or get in touch and we&rsquo;ll help directly.</p>
+                <Link href="/contact" className="btn btn-primary mt-6">
+                  Contact us
+                </Link>
+              </div>
+            ) : (
+              <>
+                <div className="mt-8 flex flex-wrap items-center justify-between gap-3 text-sm">
+                  <p className="text-muted">
+                    <span className="font-semibold text-ink">{resultText}</span>
+                    {active ? " match your search" : ""}
+                  </p>
+                  {active && (
+                    <Link
+                      href="/properties"
+                      className="border-b border-accent pb-0.5 text-xs font-semibold uppercase tracking-[0.16em] text-accent-dark"
+                    >
+                      Clear filters
+                    </Link>
+                  )}
+                </div>
+
+                {filtered.length === 0 ? (
+                  <div className="mt-8 border border-line bg-white px-6 py-16 text-center">
+                    <p className="font-serif text-2xl font-semibold">
+                      {active ? "No properties match your search" : "No properties listed yet"}
+                    </p>
+                    <p className="mx-auto mt-2 max-w-md text-muted">
+                      {active
+                        ? "Try a different location or clear the filters. If you can't find what you want, tell us and we'll look for it."
+                        : "New listings are on their way. Get in touch and we'll match you with something suitable."}
+                    </p>
+                    <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
+                      {active && (
+                        <Link href="/properties" className="btn btn-outline">
+                          Clear filters
+                        </Link>
+                      )}
+                      <a
+                        href={whatsappLink("Hello Anu! I'm looking for a property. Can you help me find one?")}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn bg-whatsapp text-ink hover:brightness-95"
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                        Ask Anu on WhatsApp
+                      </a>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-8 space-y-20">
+                    {current.length > 0 && <Grid properties={current} />}
+
+                    {sold.length > 0 && (
+                      <div>
+                        <div className="mb-8 border-t border-line pt-10">
+                          <p className="eyebrow">Track record</p>
+                          <h2 className="mt-2 font-serif text-3xl font-semibold md:text-4xl">
+                            Recently sold
+                          </h2>
+                        </div>
+                        <Grid properties={sold} />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </section>
-
-        <div className="container mx-auto px-4 md:px-8 py-8">
-          {/* Stats Bar */}
-          <div className="flex flex-wrap justify-between items-center mb-6 pb-4 border-b">
-            <div className="flex gap-4 text-sm">
-              <div className="flex items-center gap-2">
-                <div className="w-2 h-2 bg-accent rounded-full"></div>
-                <span>{availableProperties.length} Available Properties</span>
-              </div>
-              {buildingCount > 0 && (
-                <div className="flex items-center gap-2">
-                  <Building2 className="w-3 h-3" />
-                  <span>{buildingCount} Buildings</span>
-                </div>
-              )}
-              {landCount > 0 && (
-                <div className="flex items-center gap-2">
-                  <Landmark className="w-3 h-3" />
-                  <span>{landCount} Lands</span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Available Properties Grid */}
-          {availableProperties.length === 0 ? (
-            <div className="text-center py-16">
-              <Home className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-              <h3 className="text-xl font-semibold mb-2">No properties available</h3>
-              <p className="text-gray-500">Check back soon for new listings!</p>
-            </div>
-          ) : (
-            <>
-              <h2 className="text-xl font-bold mb-5">Available Properties</h2>
-              <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {availableProperties.map((property) => (
-                  <PropertyCard key={property._id} property={property} />
-                ))}
-              </div>
-            </>
-          )}
-
-          {/* Sold Properties Section */}
-          {soldProperties.length > 0 && (
-            <>
-              <h2 className="text-xl font-bold mt-12 mb-5">Sold Properties</h2>
-              <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 opacity-75">
-                {soldProperties.map((property) => (
-                  <PropertyCard key={property._id} property={property} />
-                ))}
-              </div>
-            </>
-          )}
-        </div>
       </main>
+
       <Footer />
       <Chatbot />
       <Popup />

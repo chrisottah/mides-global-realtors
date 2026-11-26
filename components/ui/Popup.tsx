@@ -1,115 +1,124 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, Gift, ChevronRight } from "lucide-react";
+import { X, MessageCircle } from "lucide-react";
+import { whatsappLink } from "@/lib/contact";
+
+/** How long to wait (ms) before the offer appears. Scrolling past half the page also triggers it. */
+const POPUP_DELAY_MS = 15000;
 
 export default function Popup() {
   const [isOpen, setIsOpen] = useState(false);
-  const [hasShown, setHasShown] = useState(false);
 
+  // Show once per browser session: after a delay, or when the visitor scrolls halfway down
   useEffect(() => {
-    // Check if popup has been shown in this session
-    const popupShown = sessionStorage.getItem("popupShown");
-    
-    if (!popupShown && !hasShown) {
-      // Show popup after 5 seconds
-      const timer = setTimeout(() => {
-        setIsOpen(true);
-        setHasShown(true);
-        sessionStorage.setItem("popupShown", "true");
-      }, 5000);
-      
-      return () => clearTimeout(timer);
+    try {
+      if (sessionStorage.getItem("popupShown")) return;
+    } catch {
+      // storage blocked: just continue
     }
-  }, [hasShown]);
 
-  // Also show on scroll (when user scrolls 50% of page)
-  useEffect(() => {
-    const handleScroll = () => {
-      const scrollPercent = window.scrollY / (document.documentElement.scrollHeight - window.innerHeight);
-      if (scrollPercent > 0.5 && !hasShown && !sessionStorage.getItem("popupShown")) {
-        setIsOpen(true);
-        setHasShown(true);
-        sessionStorage.setItem("popupShown", "true");
-      }
+    let done = false;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      window.removeEventListener("scroll", onScroll);
     };
 
-    window.addEventListener("scroll", handleScroll);
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, [hasShown]);
+    const show = () => {
+      if (done) return;
+      done = true;
+      setIsOpen(true);
+      try {
+        sessionStorage.setItem("popupShown", "true");
+      } catch {
+        // ignore
+      }
+      cleanup();
+    };
 
-  const handleClose = () => {
-    setIsOpen(false);
-  };
+    const onScroll = () => {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      if (max > 0 && window.scrollY / max > 0.5) show();
+    };
 
-  const handleWhatsApp = () => {
-    window.open("https://wa.me/2349033581493?text=Hi Anu! I saw your free consultation offer and I'm interested!", "_blank");
-    setIsOpen(false);
-  };
+    const timer = setTimeout(show, POPUP_DELAY_MS);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return cleanup;
+  }, []);
+
+  // Escape closes it
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isOpen]);
+
+  const close = () => setIsOpen(false);
 
   return (
     <AnimatePresence>
       {isOpen && (
         <>
-          {/* Backdrop */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={handleClose}
-            className="fixed inset-0 bg-black/50 z-50"
+            onClick={close}
+            className="fixed inset-0 z-50 bg-ink/60"
           />
-          
-          {/* Popup */}
+
           <motion.div
-            initial={{ opacity: 0, scale: 0.8, y: 50 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.8, y: 50 }}
-            transition={{ type: "spring", damping: 25 }}
-            className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-[90%] max-w-md"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="popup-title"
+            initial={{ opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 24 }}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed left-1/2 top-1/2 z-50 w-[92%] max-w-md -translate-x-1/2 -translate-y-1/2"
           >
-            <div className="bg-white rounded-2xl shadow-2xl overflow-hidden">
-              {/* Close button */}
+            <div className="relative border-t-2 border-accent bg-white p-8 text-center shadow-2xl md:p-10">
               <button
-                onClick={handleClose}
-                className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 transition z-10"
+                type="button"
+                onClick={close}
+                aria-label="Close"
+                className="absolute right-4 top-4 p-1 text-muted transition-colors hover:text-ink"
               >
-                <X className="w-5 h-5" />
+                <X className="h-5 w-5" />
               </button>
-              
-              {/* Content */}
-              <div className="p-6 text-center">
-                <div className="w-16 h-16 bg-accent/10 rounded-full flex items-center justify-center mx-auto mb-4">
-                  <Gift className="w-8 h-8 text-accent" />
-                </div>
-                
-                <h3 className="text-2xl font-bold mb-2">
-                  Free Property Consultation! 🏠
-                </h3>
-                
-                <p className="text-gray-600 mb-4">
-                  Get a FREE consultation with Anu and discover your dream property today!
-                </p>
-                
-                <div className="bg-accent/5 rounded-lg p-3 mb-5">
-                  <p className="text-sm text-gray-700">
-                    ✨ Limited time offer: <span className="font-semibold text-accent">Free site inspection</span> for first 10 clients
-                  </p>
-                </div>
-                
-                <button
-                  onClick={handleWhatsApp}
-                  className="w-full bg-[#25D366] text-white py-3 rounded-full font-semibold hover:bg-opacity-90 transition flex items-center justify-center gap-2"
-                >
-                  Claim Your Free Offer
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-                
-                <p className="text-xs text-gray-400 mt-4">
-                  No obligation. Just expert advice on finding your perfect home.
-                </p>
-              </div>
+
+              <p className="eyebrow">Limited offer</p>
+              <h3 id="popup-title" className="mt-3 font-serif text-4xl font-semibold leading-tight">
+                Free property consultation
+              </h3>
+              <p className="mt-4 leading-relaxed text-muted">
+                Get a free consultation with Anu and discover your dream property today.
+              </p>
+
+              <p className="mt-6 border border-line bg-sand px-4 py-3 text-sm">
+                <span className="font-semibold text-accent-dark">Free site inspection</span> for the
+                first 10 clients
+              </p>
+
+              <a
+                href={whatsappLink("Hi Anu! I saw your free consultation offer and I'm interested!")}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={close}
+                className="btn mt-7 w-full bg-whatsapp text-ink hover:brightness-95"
+              >
+                <MessageCircle className="h-4 w-4" />
+                Claim your free offer
+              </a>
+
+              <p className="mt-4 text-xs text-muted">
+                No obligation. Just expert advice on finding your perfect home.
+              </p>
             </div>
           </motion.div>
         </>
